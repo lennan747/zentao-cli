@@ -322,12 +322,10 @@ pub async fn handle(args: TaskArgs, ctx: &CommandContext) -> ExitCode {
             Err(e) => fail(&e.into()),
         },
         TaskCommands::Create(a) => {
-            for item in [("name", &a.name)] {
-                if item.1.trim().is_empty() {
-                    return fail(&ZentaoError::Query(
-                        crate::domain::QueryError::InvalidParameter("任务名称不能为空".into()),
-                    ));
-                }
+            if a.name.trim().is_empty() {
+                return fail(&ZentaoError::Query(
+                    crate::domain::QueryError::InvalidParameter("任务名称不能为空".into()),
+                ));
             }
             // 真实环境（2026-09-17）确认：不提交 assignedTo[] 时服务端回「保存成功」
             // 但不落库（任务实际未创建）。前置拒绝，避免误报创建成功。
