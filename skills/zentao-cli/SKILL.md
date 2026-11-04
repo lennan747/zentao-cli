@@ -26,6 +26,21 @@ description: 通过 zentao-cli 命令行操作禅道（禅道v9.0.3 旧版 .json
    - **密码来源**：优先用配置中已保存的密码（`zentao-cli config set password <密码>`，明文存 config.toml、权限 0o600），登录免交互；未保存时 `login` 是无回显交互式输入（`rpassword`），**AI 无法代输密码**，必须把命令交给用户在本终端输入。密码始终不进入命令行参数与日志。
    - **会话过期**：查询/写命令遇退出码 3 且已保存密码时，会自动重登并重试一次；若仍失败再让用户重新 `login`。
 
+### 在 DeepSeek Harness（DSH）中使用
+
+DSH 通过 skill 根目录发现本 skill：用户级 `~/.dsh/skills/`、`~/.agents/skills/`（全局，推荐），项目级 `<项目>/.dsh/skills/`、`.agents/skills/`（仅该项目生效）。把整个 `zentao-cli/` 目录复制进去即可，DSH 会监视该目录，通常无需重启。
+
+DSH 默认以 `workspace-write` 沙箱执行命令，**工作区外的 `~/.config/zentao-cli/` 不可写**：`config set`/`login` 会以 `Read-only file system` 失败（退出码 7）。此时用 `ZENTAO_CLI_HOME` 把配置目录放进工作区。DSH 每次 bash 调用都是全新 shell，环境变量不会保留，**每条命令前都要带**：
+
+```bash
+ZENTAO_CLI_HOME="$PWD/.zentao-cli" zentao-cli config set server <服务器地址>
+ZENTAO_CLI_HOME="$PWD/.zentao-cli" zentao-cli login
+ZENTAO_CLI_HOME="$PWD/.zentao-cli" zentao-cli project list --format json
+```
+
+- `.zentao-cli/` 含会话与（若保存）明文密码：**加入 `.gitignore`、不要提交**；`zentao-cli config path` 可确认实际目录。
+- 确需使用工作区外配置时，请用户针对具体命令批准放宽沙箱；**不要**自行用 full-access 执行写操作。
+
 ## 二、全局参数
 
 | 参数 | 说明 |
@@ -203,3 +218,4 @@ zentao-cli bug comment <id> <内容>
 | 退出码 6 + 「必须指定指派人」 | `task create` 未给 `--assigned-to` | 补上指派人；禅道不指派时不会真正创建任务 |
 | `task start` 被拒 | `--left` 为 0 或缺省为 0 | 显式传 `--left >0` |
 | `task finish` 被拒 | `--consumed` 缺或 0 | 显式传 `--consumed >0` |
+| `Read-only file system`（退出码 7） | DSH 沙箱阻止写工作区外的配置目录 | 按第一部分 DSH 小节用 `ZENTAO_CLI_HOME="$PWD/.zentao-cli"` 重试 |

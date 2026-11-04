@@ -103,11 +103,11 @@ zentao-cli logout
 
 ## AI Agent Skill
 
-本仓库附带一份面向 AI Agent 的 [Skill](skills/zentao-cli/SKILL.md)，供 Claude Code / opencode 等 AI 编码工具调用 `zentao-cli` 时加载：包含命令速查、JSON 输出契约、退出码表、写操作安全准则（先 `--dry-run`、经用户确认、状态流转约束）与枚举值速查。
+本仓库附带一份面向 AI Agent 的 [Skill](skills/zentao-cli/SKILL.md)，供 Claude Code / opencode / DeepSeek Harness 等 AI 编码工具调用 `zentao-cli` 时加载：包含命令速查、JSON 输出契约、退出码表、写操作安全准则（先 `--dry-run`、经用户确认、状态流转约束）与枚举值速查。
 
 ### 一句话安装（通过 AI Agent）
 
-复制下面这句给任意 AI Agent（Claude Code、opencode、Cursor、Trae 等），它会自动完成 CLI 与 Skill 的安装：
+复制下面这句给任意 AI Agent（Claude Code、opencode、Cursor、Trae、DeepSeek Harness 等），它会自动完成 CLI 与 Skill 的安装：
 
 ```
 帮我安装 zentao-cli：https://raw.githubusercontent.com/lennan747/zentao-cli/master/docs/install-guide.md
@@ -133,6 +133,15 @@ cp -r skills/zentao-cli ~/.config/opencode/skills/
 ```bash
 cp -r skills/zentao-cli ~/.claude/skills/
 ```
+
+安装到 DeepSeek Harness（DSH，推荐装到全局 `~/.dsh/skills`，对所有项目生效；仅当前项目使用则改为 `.dsh/skills`。DSH 会监视目录、无需重启）：
+
+```bash
+mkdir -p ~/.dsh/skills
+cp -r skills/zentao-cli ~/.dsh/skills/
+```
+
+> DSH 默认 `workspace-write` 沙箱，`~/.config/zentao-cli/` 不可写；请按 [SKILL.md](skills/zentao-cli/SKILL.md) 的「在 DeepSeek Harness（DSH）中使用」小节设置 `ZENTAO_CLI_HOME`。
 
 ## 命令
 

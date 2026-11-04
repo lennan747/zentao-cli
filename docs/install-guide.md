@@ -1,8 +1,8 @@
 # zentao-cli 安装指南（面向 AI Agent）
 # zentao-cli Install Guide (for AI Agents)
 
-本指南面向 AI Agent（Claude Code、opencode、Cursor、Trae 等）。安装过程中需要用户参与的步骤已明确标注。
-This guide is designed for AI Agents (Claude Code, opencode, Cursor, Trae, etc.). Steps that require user interaction are marked explicitly.
+本指南面向 AI Agent（Claude Code、opencode、Cursor、Trae、DeepSeek Harness 等）。安装过程中需要用户参与的步骤已明确标注。
+This guide is designed for AI Agents (Claude Code, opencode, Cursor, Trae, DeepSeek Harness, etc.). Steps that require user interaction are marked explicitly.
 
 ## 前置条件 / Prerequisites
 
@@ -53,6 +53,20 @@ zentao-cli --version   # 期望输出 zentao-cli 0.1.x
   ```json
   { "skills": { "paths": ["<仓库>/skills"] } }
   ```
+
+- **DeepSeek Harness（DSH）**：复制到 skill 根目录。推荐用户级（全局，对所有项目生效）；只对单个项目生效则用项目级：
+
+  ```shell
+  # 用户级（推荐）
+  mkdir -p ~/.dsh/skills
+  cp -r <仓库>/skills/zentao-cli ~/.dsh/skills/
+
+  # 或项目级：在项目根目录执行
+  mkdir -p .dsh/skills
+  cp -r <仓库>/skills/zentao-cli .dsh/skills/
+  ```
+
+  `.agents/skills/` 同样是 DSH 认可的根目录（对应 `~/.agents/skills/` 或项目级 `.agents/skills/`）。DSH 会监视 skill 目录，通常**无需重启**。**沙箱提示**：DSH 默认 `workspace-write` 下 `~/.config/zentao-cli/` 不可写，`config set`/`login` 会报 `Read-only file system`（退出码 7）；请按 [SKILL.md](../skills/zentao-cli/SKILL.md) 的「在 DeepSeek Harness（DSH）中使用」小节设置 `ZENTAO_CLI_HOME`。
 
 - **Cursor / Trae / 其他支持 Agent Skills 的 Agent**：把 `skills/zentao-cli/SKILL.md` 复制到对应 skills 目录；不支持 skill 目录的 Agent 则直接读取该 `SKILL.md` 作为操作手册。
 
