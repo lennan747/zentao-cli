@@ -7,6 +7,7 @@ pub mod task;
 pub mod update;
 pub mod user;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -35,6 +36,10 @@ pub struct Cli {
     /// 显示更多诊断信息
     #[arg(short, long, global = true)]
     pub verbose: bool,
+
+    /// 指定 .env 凭据文件（默认从当前目录及父目录查找）
+    #[arg(long, global = true, value_name = "FILE")]
+    pub env_file: Option<PathBuf>,
 
     #[command(subcommand)]
     pub command: Commands,
@@ -71,6 +76,7 @@ pub enum OutputFormat {
 pub struct CommandContext {
     pub profile: String,
     pub format: OutputFormat,
+    pub env_file: Option<PathBuf>,
 }
 
 pub fn ok() -> ExitCode {
@@ -117,7 +123,7 @@ pub fn load_session_client(profile: &str) -> Result<ZentaoV9Client, ZentaoError>
 pub fn profile_timeout(profile: &str) -> u64 {
     Config::load(Config::config_path())
         .ok()
-        .and_then(|c| c.profiles.get(profile).map(|p| p.timeout_seconds))
+        .map(|c| c.effective_profile(profile).timeout_seconds)
         .unwrap_or(0)
 }
 
@@ -137,7 +143,7 @@ pub async fn relogin(profile: &str) -> Result<(), ZentaoError> {
     let config_path = Config::config_path();
     let config = Config::load(&config_path)
         .map_err(|e| ZentaoError::Internal(format!("读取配置失败: {e}")))?;
-    let saved = config.profiles.get(profile).cloned().unwrap_or_default();
+    let saved = config.effective_profile(profile);
 
     let server = saved.server.trim_end_matches('/').to_string();
     let account = saved.account.clone();

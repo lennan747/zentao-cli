@@ -47,6 +47,8 @@ struct ConfigView {
     account: String,
     timeout_seconds: u64,
     password: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    env_file: Option<String>,
 }
 
 pub async fn handle(args: ConfigArgs, ctx: &CommandContext) -> ExitCode {
@@ -63,11 +65,7 @@ pub async fn handle(args: ConfigArgs, ctx: &CommandContext) -> ExitCode {
                     return fail(&ZentaoError::Internal(format!("读取配置失败: {e}")));
                 }
             };
-            let profile = config
-                .profiles
-                .get(&ctx.profile)
-                .cloned()
-                .unwrap_or_default();
+            let profile = config.effective_profile(&ctx.profile);
             let view = ConfigView {
                 path: config_path.display().to_string(),
                 default_profile: config.default_profile.clone(),
@@ -81,6 +79,7 @@ pub async fn handle(args: ConfigArgs, ctx: &CommandContext) -> ExitCode {
                     .map(|p| if p.is_empty() { "" } else { "****" })
                     .unwrap_or("")
                     .to_string(),
+                env_file: ctx.env_file.as_ref().map(|path| path.display().to_string()),
             };
             match output::print_value(&view, ctx.format, None) {
                 Ok(()) => ok(),

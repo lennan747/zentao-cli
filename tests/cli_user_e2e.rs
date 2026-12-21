@@ -11,6 +11,16 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 fn zentao(home: &TempDir) -> Command {
     let mut cmd = Command::cargo_bin("zentao-cli").unwrap();
     cmd.env("ZENTAO_CLI_HOME", home.path());
+    cmd.current_dir(home.path());
+    for key in [
+        "ZENTAO_CLI_ENV_FILE",
+        "ZENTAO_SERVER",
+        "ZENTAO_URL",
+        "ZENTAO_ACCOUNT",
+        "ZENTAO_PASSWORD",
+    ] {
+        cmd.env_remove(key);
+    }
     cmd
 }
 

@@ -43,6 +43,8 @@ pub enum ZentaoError {
     Auth(#[from] AuthError),
     #[error(transparent)]
     Query(#[from] QueryError),
+    #[error("配置错误: {0}")]
+    Config(String),
     #[error("内部错误: {0}")]
     Internal(String),
 }

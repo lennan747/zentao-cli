@@ -18,13 +18,14 @@ description: 通过 zentao-cli 命令行操作禅道（禅道v9.0.3 旧版 .json
    # Windows（PowerShell 5.1+，x86_64；装到 %LOCALAPPDATA%\zentao-cli\bin，新终端生效）
    irm https://raw.githubusercontent.com/lennan747/zentao-cli/master/install.ps1 | iex
    ```
-2. **确认已配置**：`zentao-cli config show` 看 `server`/`account` 是否已填。
+2. **确认已配置**：`zentao-cli config show` 看 `server`/`account` 是否已填（显示合并 `.env`/环境变量后的生效值；加载了 `.env` 时包含 `env_file`）。
    - 未配置 → `zentao-cli config set server <服务器地址>`、`zentao-cli config set account <账号>`
+   - 也可在项目根 `.env` 写 `ZENTAO_SERVER`（或 `ZENTAO_URL`）/`ZENTAO_ACCOUNT`/`ZENTAO_PASSWORD`，CLI 会自动读取；`--env-file <FILE>` 或 `ZENTAO_CLI_ENV_FILE` 可指定其它路径。
    - 多套环境用 `--profile <name>` 区分（默认 `default`）。
 3. **确认已登录**：会话文件存在才算登录（会话过期/未登录表现为退出码 3）。
    - 登录命令：`zentao-cli login [-s <地址>] [-a <账号>]`
-   - **密码来源**：优先用配置中已保存的密码（`zentao-cli config set password <密码>`，明文存 config.toml、权限 0o600），登录免交互；未保存时 `login` 是无回显交互式输入（`rpassword`），**AI 无法代输密码**，必须把命令交给用户在本终端输入。密码始终不进入命令行参数与日志。
-   - **会话过期**：查询/写命令遇退出码 3 且已保存密码时，会自动重登并重试一次；若仍失败再让用户重新 `login`。
+   - **密码来源**：优先用 `.env`/环境变量中的 `ZENTAO_PASSWORD`，其次配置中已保存的密码（`zentao-cli config set password <密码>`，明文存 config.toml、权限 0o600），登录免交互；都没有时 `login` 是无回显交互式输入（`rpassword`），**AI 无法代输密码**，必须把命令交给用户在本终端输入。密码始终不进入命令行参数与日志。
+   - **会话过期**：查询/写命令遇退出码 3 且已保存或环境/.env 提供密码时，会自动重登并重试一次；若仍失败再让用户重新 `login`。
 
 ### 在 DeepSeek Harness（DSH）中使用
 
@@ -33,11 +34,16 @@ DSH 通过 skill 根目录发现本 skill：用户级 `~/.dsh/skills/`、`~/.age
 DSH 默认以 `workspace-write` 沙箱执行命令，**工作区外的 `~/.config/zentao-cli/` 不可写**：`config set`/`login` 会以 `Read-only file system` 失败（退出码 7）。此时用 `ZENTAO_CLI_HOME` 把配置目录放进工作区。DSH 每次 bash 调用都是全新 shell，环境变量不会保留，**每条命令前都要带**：
 
 ```bash
+cd /path/to/project   # 含 .env 的项目根目录
 ZENTAO_CLI_HOME="$PWD/.zentao-cli" zentao-cli config set server <服务器地址>
 ZENTAO_CLI_HOME="$PWD/.zentao-cli" zentao-cli login
 ZENTAO_CLI_HOME="$PWD/.zentao-cli" zentao-cli project list --format json
+# 从其它目录调用时，显式指定 .env：
+ZENTAO_CLI_HOME=/path/to/project/.zentao-cli zentao-cli --env-file /path/to/project/.env project list --format json
 ```
 
+- 凭据支持 `.env`：自动从当前目录及其父目录查找最近的 `.env`，只加载 `ZENTAO_` 前缀变量（如 `ZENTAO_SERVER` / `ZENTAO_ACCOUNT` / `ZENTAO_PASSWORD`）；其它变量即使不符合 dotenv 语法也会被忽略。`ZENTAO_CLI_HOME=/path/to/project/.zentao-cli` 也可直接写在 `.env` 中（建议绝对路径）。
+- 优先级：`login` 的 `--server`/`--account` 参数 > 进程环境变量 > `.env` > `config.toml`；空值回退到 `config.toml`。`.env` 是明文凭据，权限设 `0600` 并加入 `.gitignore`。
 - `.zentao-cli/` 含会话与（若保存）明文密码：**加入 `.gitignore`、不要提交**；`zentao-cli config path` 可确认实际目录。
 - 确需使用工作区外配置时，请用户针对具体命令批准放宽沙箱；**不要**自行用 full-access 执行写操作。
 
@@ -48,7 +54,10 @@ ZENTAO_CLI_HOME="$PWD/.zentao-cli" zentao-cli project list --format json
 | `--profile <name>` | 多环境配置，默认 `default` |
 | `--format table\|json` | 输出格式，默认 `table`；`json` 输出合法 JSON（仅成功时） |
 | `-v, --verbose` | 诊断日志到 stderr（不含密码与 Cookie） |
+| `--env-file <FILE>` | 指定 `.env` 凭据文件；默认从当前目录及父目录查找最近的 `.env` |
 | `ZENTAO_CLI_HOME` | 环境变量，覆盖配置目录（测试/脚本用） |
+| `ZENTAO_CLI_ENV_FILE` | 环境变量，指定 `.env` 路径（优先级低于 `--env-file`） |
+| `ZENTAO_SERVER` / `ZENTAO_ACCOUNT` / `ZENTAO_PASSWORD` | 凭据环境变量（可来自 `.env`）；`ZENTAO_URL` 为 `ZENTAO_SERVER` 别名；优先于 `config.toml` |
 
 ## 三、退出码（判断成败的唯一依据）
 
@@ -57,7 +66,7 @@ ZENTAO_CLI_HOME="$PWD/.zentao-cli" zentao-cli project list --format json
 | `0` | 成功 | — |
 | `3` | 认证/授权错误：密码错、会话过期、未登录、缺凭据 | 已保存密码时自动重登重试；否则引导用户 `login` |
 | `4` | 资源不存在 / 无权限 | 确认 ID 是否正确、账号是否有权限 |
-| `6` | 参数无效 / 远端校验拒绝 / 响应无法解析 / 网络或远端错误 | 检查参数取值，读错误信息 |
+| `6` | 参数或配置无效（含 `.env` 加载错误）/ 远端校验拒绝 / 响应无法解析 / 网络或远端错误 | 检查参数/`.env` 与错误信息 |
 | `7` | 内部错误 | 反馈 bug，附 `-v` 日志（自查不含敏感信息） |
 
 错误输出到 **stderr**（`error: <信息>`，纯文本，即使 `--format json` 也不变），成功输出到 stdout。
@@ -68,11 +77,13 @@ ZENTAO_CLI_HOME="$PWD/.zentao-cli" zentao-cli project list --format json
 ```bash
 zentao-cli config init                     # 初始化配置模板（已存在则不动）
 zentao-cli config path                     # 配置文件路径
-zentao-cli config show                     # 显示当前配置（密码掩码为 ****）
+zentao-cli config show                     # 显示生效配置（含 .env/环境变量；密码掩码为 ****；env_file 为已加载的 .env）
 zentao-cli config set <key> <value>        # key: server / account / timeout(秒) / password（空串清除）
 zentao-cli login [-s 地址] [-a 账号]       # 已存密码则免输入，否则交互输密码
 zentao-cli logout
 ```
+
+`.env` / 环境变量凭据：在项目根 `.env` 写 `ZENTAO_SERVER`（或 `ZENTAO_URL`）、`ZENTAO_ACCOUNT`、`ZENTAO_PASSWORD`；CLI 自动从当前目录向上查找，`--env-file` 或 `ZENTAO_CLI_ENV_FILE` 可显式指定。优先级：`login` 参数 > 进程环境变量 > `.env` > `config.toml`；只加载 `ZENTAO_*` 变量，空值回退到 `config.toml`；`config show` 的 `env_file` 可确认是否加载。
 
 ### 自更新
 ```bash
@@ -203,6 +214,7 @@ zentao-cli bug comment <id> <内容>
 
 - 本工具会被 AI 调用以在禅道上执行写操作，存在误操作风险。**写操作必须经用户明确确认**（见第五部分铁律）。
 - **不得**把服务器地址、账号、任务/Bug 内容、会话信息输出到公开渠道或写入仓库提交。
+- `.env` 为明文凭据：权限设 `0600`、加入 `.gitignore`，不要提交或分享；只加载 `ZENTAO_` 前缀变量。
 - `-v` 日志不含密码与 Cookie，但粘贴给别人前仍要自查一遍。
 - 密码**可选**保存到配置（明文，config.toml 权限 `0o600`），未保存时仅登录时经无回显终端读取；会话文件权限 `0o600`；配置文件位置见 `config path`。密码始终不进入命令行参数与日志。
 
@@ -213,6 +225,8 @@ zentao-cli bug comment <id> <内容>
 | 退出码 3 | 未登录 / 会话过期 / 密码错 | 已存密码则自动重登重试；否则 `zentao-cli login` |
 | 退出码 4 | 找不到资源 / 无权限 | 用 `list` 确认 ID；确认账号权限 |
 | 退出码 6 | 参数或远端拒绝 | 核对枚举取值与必填项；重跑并读 stderr |
+| 退出码 6 + 「配置错误: 指定的 .env 文件不存在...」 | `--env-file` / `ZENTAO_CLI_ENV_FILE` 路径错误 | 修正路径；自动查找需当前目录或父目录有 `.env` |
+| 退出码 6 + 「配置错误: 解析 .env 失败」 | `ZENTAO_*` 行语法错误（如未闭合引号） | 修正对应行；`#`/`$`/空格值用单引号；无关变量会被忽略 |
 | 退出码 6 + 「找到多个匹配」 | 指派人姓名匹配到多个用户 | stderr 已列候选 `账号（姓名）`，与用户确认后用精确账号重试 |
 | 退出码 6 + 「未找到用户」 | 指派人姓名/账号无命中 | 看 stderr 相近候选建议，或 `user search <关键词>` 查询 |
 | 退出码 6 + 「必须指定指派人」 | `task create` 未给 `--assigned-to` | 补上指派人；禅道不指派时不会真正创建任务 |

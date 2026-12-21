@@ -4,6 +4,20 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.4.0] - 2026-12-21
+
+### 新增
+
+- `.env` 凭据支持：启动时自动查找当前目录及父目录中最近的 `.env`，加载 `ZENTAO_SERVER`（别名 `ZENTAO_URL`）、`ZENTAO_ACCOUNT`、`ZENTAO_PASSWORD` 等 `ZENTAO_*` 变量；只加载 `ZENTAO_` 前缀变量，项目 `.env` 中其他工具的原始值不会影响解析。
+- `--env-file <FILE>` 全局选项与 `ZENTAO_CLI_ENV_FILE` 环境变量，可显式指定 `.env` 文件；优先级为 `--env-file` > `ZENTAO_CLI_ENV_FILE` > 自动查找。
+- 环境变量/`.env` 中的凭据优先于 `config.toml`（进程环境变量优先于 `.env`；`login --server/--account` 参数优先于两者），空值回退到 `config.toml`；会话过期自动重登同样使用合并后的凭据。
+- `config show` 显示当前生效值，并在加载了 `.env` 时显示 `env_file` 字段。
+
+### 变更
+
+- 配置错误（如显式 `.env` 文件不存在、`ZENTAO_*` 行解析失败）使用退出码 6 并报告具体文件与错误。
+- `config show` / `login` / 会话过期自动重登使用合并 `.env`/环境变量后的 profile。
+
 ## [0.3.0] - 2026-09-17
 
 ### 新增

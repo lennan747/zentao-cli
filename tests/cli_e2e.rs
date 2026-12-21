@@ -1,6 +1,8 @@
 //! CLI 端到端测试：真实二进制 + wiremock 模拟禅道站点 + 隔离配置目录。
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 use assert_cmd::Command;
 use predicates::boolean::PredicateBooleanExt;
@@ -19,6 +21,16 @@ fn fixture(name: &str) -> String {
 fn zentao(home: &TempDir) -> Command {
     let mut cmd = Command::cargo_bin("zentao-cli").unwrap();
     cmd.env("ZENTAO_CLI_HOME", home.path());
+    cmd.current_dir(home.path());
+    for key in [
+        "ZENTAO_CLI_ENV_FILE",
+        "ZENTAO_SERVER",
+        "ZENTAO_URL",
+        "ZENTAO_ACCOUNT",
+        "ZENTAO_PASSWORD",
+    ] {
+        cmd.env_remove(key);
+    }
     cmd
 }
 
@@ -329,6 +341,126 @@ async fn wrong_password_fails_without_saving_session() {
         !home.path().join("session-default.json").exists(),
         "failed login must not save session"
     );
+}
+
+#[tokio::test]
+async fn login_uses_dotenv_credentials_without_stdin() {
+    let server = MockServer::start().await;
+    mount_login_flow(&server, fixture("task-list.json")).await;
+
+    let home = TempDir::new().unwrap();
+    std::fs::write(
+        home.path().join(".env"),
+        format!(
+            "ZENTAO_SERVER={}\nZENTAO_ACCOUNT=example-user\nZENTAO_PASSWORD=secret\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    // 不向 stdin 写密码；成功的登录证明密码来自 .env。
+    zentao(&home)
+        .args(["login"])
+        .assert()
+        .success()
+        .stderr(predicates::str::contains("环境变量中的密码登录"));
+
+    let session = home.path().join("session-default.json");
+    assert!(session.exists(), "login must save session");
+    let content = std::fs::read_to_string(&session).unwrap();
+    assert!(
+        !content.contains("secret"),
+        "session must not contain password"
+    );
+}
+
+#[tokio::test]
+async fn login_flags_override_dotenv_credentials() {
+    let server = MockServer::start().await;
+    mount_login_flow(&server, fixture("task-list.json")).await;
+
+    let home = TempDir::new().unwrap();
+    std::fs::write(
+        home.path().join(".env"),
+        "ZENTAO_SERVER=https://dotenv.invalid\nZENTAO_ACCOUNT=dotenv-user\nZENTAO_PASSWORD=secret\n",
+    )
+    .unwrap();
+
+    zentao(&home)
+        .args([
+            "login",
+            "--server",
+            &server.uri(),
+            "--account",
+            "example-user",
+        ])
+        .assert()
+        .success()
+        .stderr(predicates::str::contains("环境变量中的密码登录"));
+}
+
+#[tokio::test]
+async fn auto_relogin_uses_dotenv_password() {
+    let server = MockServer::start().await;
+    let expired = fixture("session-expired.json");
+    let valid = fixture("task-list.json");
+    let calls = Arc::new(AtomicUsize::new(0));
+    let responder_calls = Arc::clone(&calls);
+    Mock::given(method("GET"))
+        .and(path("/my-task.json"))
+        .respond_with(move |_: &wiremock::Request| {
+            if responder_calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                ResponseTemplate::new(200).set_body_string(expired.clone())
+            } else {
+                ResponseTemplate::new(200).set_body_string(valid.clone())
+            }
+        })
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/user-login-Lw==.html"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/user-refreshRandom.html"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("596986874"))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/user-login.html"))
+        .and(body_string_contains("account=example-user"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .append_header("set-cookie", "zentaosid=abc123; path=/")
+                .set_body_string("<html><body>ok</body></html>"),
+        )
+        .mount(&server)
+        .await;
+
+    let home = TempDir::new().unwrap();
+    std::fs::write(
+        home.path().join(".env"),
+        format!(
+            "ZENTAO_SERVER={}\nZENTAO_ACCOUNT=example-user\nZENTAO_PASSWORD=secret\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+    // 模拟过期会话：首次查询返回会话失效，随后 CLI 用 .env 密码自动重登并重试。
+    std::fs::write(
+        home.path().join("session-default.json"),
+        serde_json::json!({"server": server.uri(), "cookie": "stale"}).to_string(),
+    )
+    .unwrap();
+
+    zentao(&home)
+        .args(["task", "list"])
+        .assert()
+        .success()
+        .stderr(predicates::str::contains("自动重登"))
+        .stdout(predicates::str::contains("示例任务-退款处理"));
+    assert!(calls.load(Ordering::SeqCst) >= 2);
 }
 
 #[tokio::test]

@@ -47,11 +47,7 @@ pub async fn handle(args: LoginArgs, ctx: &CommandContext) -> ExitCode {
         Err(e) => return fail(&internal(format!("读取配置失败: {e}"))),
     };
 
-    let saved = config
-        .profiles
-        .get(&ctx.profile)
-        .cloned()
-        .unwrap_or_default();
+    let saved = config.effective_profile(&ctx.profile);
 
     let server = match nonempty(args.server).or_else(|| nonempty(Some(saved.server.clone()))) {
         Some(s) => s.trim_end_matches('/').to_string(),
@@ -75,7 +71,10 @@ pub async fn handle(args: LoginArgs, ctx: &CommandContext) -> ExitCode {
     // 无 TTY（管道/脚本）时退化为普通 stdin 读取。不进入参数或日志。
     let password = match saved.password.clone().filter(|p| !p.is_empty()) {
         Some(p) => {
-            eprintln!("{}", style::dim("使用配置中的密码登录（不显示）"));
+            eprintln!(
+                "{}",
+                style::dim("使用已保存或环境变量中的密码登录（不显示）")
+            );
             p
         }
         None => match rpassword::prompt_password("禅道密码: ") {

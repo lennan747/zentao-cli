@@ -11,6 +11,7 @@ use clap::Parser;
 use tracing::error;
 
 use crate::cli::commands::{Cli, Commands};
+use crate::infrastructure::env;
 
 /// 运行 CLI 并返回退出码。
 pub async fn run() -> ExitCode {
@@ -18,9 +19,17 @@ pub async fn run() -> ExitCode {
 
     crate::infrastructure::logging::init(cli.verbose);
 
+    let env_file = match env::load(cli.env_file.as_deref()) {
+        Ok(path) => path,
+        Err(error) => {
+            return commands::fail(&crate::domain::ZentaoError::Config(format!("{error:#}")))
+        }
+    };
+
     let ctx = commands::CommandContext {
         profile: cli.profile,
         format: cli.format,
+        env_file,
     };
 
     match cli.command {
@@ -65,7 +74,7 @@ where
     if commands::relogin(profile).await.is_ok() {
         eprintln!(
             "{}",
-            style::dim("会话过期，已用配置密码自动重登，正在重试…")
+            style::dim("会话过期，已用配置/环境中的密码自动重登，正在重试…")
         );
         run().await
     } else {
@@ -88,6 +97,7 @@ pub fn exit_code_from_error(err: &crate::domain::ZentaoError) -> ExitCode {
             crate::domain::QueryError::IncompatibleResponse => 6,
             crate::domain::QueryError::Remote(_) => 6,
         },
+        ZentaoError::Config(_) => 6,
         ZentaoError::Internal(_) => 7,
     };
     ExitCode::from(code)

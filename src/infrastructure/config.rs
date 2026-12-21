@@ -3,6 +3,15 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+/// `.env`/环境变量中的禅道服务器地址；优先于 `config.toml`。
+pub const ENV_SERVER: &str = "ZENTAO_SERVER";
+/// 禅道服务器地址的兼容别名；`ZENTAO_SERVER` 未设置时生效。
+pub const ENV_SERVER_ALIAS: &str = "ZENTAO_URL";
+/// `.env`/环境变量中的登录账号；优先于 `config.toml`。
+pub const ENV_ACCOUNT: &str = "ZENTAO_ACCOUNT";
+/// `.env`/环境变量中的登录密码；优先于 `config.toml`。
+pub const ENV_PASSWORD: &str = "ZENTAO_PASSWORD";
+
 /// 单个 profile 配置。密码为可选字段：显式设置后才写入 config.toml，
 /// 未设置则保持 None（不落盘）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -69,6 +78,43 @@ impl Config {
     pub fn config_path() -> PathBuf {
         Self::config_dir().join("config.toml")
     }
+
+    /// 返回合并 `.env` / 环境变量覆盖后的 profile。
+    ///
+    /// 覆盖规则：`ZENTAO_SERVER`（别名 `ZENTAO_URL`）、`ZENTAO_ACCOUNT`、`ZENTAO_PASSWORD`
+    /// 非空时覆盖 `config.toml` 中当前 profile 的对应字段；环境变量优先于 `.env`，
+    /// `.env` 由启动时加载到进程环境。其余字段继续使用 `config.toml`。
+    pub fn effective_profile(&self, profile: &str) -> Profile {
+        self.effective_profile_with(profile, |key| std::env::var(key).ok())
+    }
+
+    fn effective_profile_with<F>(&self, profile: &str, get: F) -> Profile
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        let mut effective = self.profiles.get(profile).cloned().unwrap_or_default();
+        if let Some(server) =
+            nonempty_trimmed(&get, ENV_SERVER).or_else(|| nonempty_trimmed(&get, ENV_SERVER_ALIAS))
+        {
+            effective.server = server.trim_end_matches('/').to_string();
+        }
+        if let Some(account) = nonempty_trimmed(&get, ENV_ACCOUNT) {
+            effective.account = account;
+        }
+        if let Some(password) = get(ENV_PASSWORD).filter(|value| !value.is_empty()) {
+            effective.password = Some(password);
+        }
+        effective
+    }
+}
+
+fn nonempty_trimmed<F>(get: &F, key: &str) -> Option<String>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    get(key)
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 #[cfg(test)]
@@ -163,5 +209,70 @@ mod tests {
         Config::default().save(&path).unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
+    fn effective_profile_applies_env_overrides() {
+        let mut config = Config::default();
+        config.profiles.insert(
+            "default".into(),
+            Profile {
+                server: "https://config.example".into(),
+                account: "config-user".into(),
+                timeout_seconds: 60,
+                password: Some("config-secret".into()),
+            },
+        );
+        let values = HashMap::from([
+            (ENV_SERVER, " https://env.example/ "),
+            (ENV_ACCOUNT, "env-user"),
+            (ENV_PASSWORD, "env-secret"),
+        ]);
+
+        let effective = config.effective_profile_with("default", |key| {
+            values.get(key).map(|value| (*value).to_string())
+        });
+
+        assert_eq!(effective.server, "https://env.example");
+        assert_eq!(effective.account, "env-user");
+        assert_eq!(effective.password.as_deref(), Some("env-secret"));
+        assert_eq!(effective.timeout_seconds, 60);
+    }
+
+    #[test]
+    fn effective_profile_ignores_empty_env_and_falls_back_to_config() {
+        let mut config = Config::default();
+        config.profiles.insert(
+            "default".into(),
+            Profile {
+                server: "https://config.example".into(),
+                account: "config-user".into(),
+                timeout_seconds: 0,
+                password: Some("config-secret".into()),
+            },
+        );
+        let values = HashMap::from([(ENV_SERVER, "  "), (ENV_ACCOUNT, ""), (ENV_PASSWORD, "")]);
+
+        let effective = config.effective_profile_with("default", |key| {
+            values.get(key).map(|value| (*value).to_string())
+        });
+
+        assert_eq!(effective.server, "https://config.example");
+        assert_eq!(effective.account, "config-user");
+        assert_eq!(effective.password.as_deref(), Some("config-secret"));
+    }
+
+    #[test]
+    fn effective_profile_accepts_url_alias_and_creates_missing_profile() {
+        let config = Config::default();
+        let values = HashMap::from([(ENV_SERVER_ALIAS, "https://url.example/")]);
+
+        let effective = config.effective_profile_with("custom", |key| {
+            values.get(key).map(|value| (*value).to_string())
+        });
+
+        assert_eq!(effective.server, "https://url.example");
+        assert!(effective.account.is_empty());
+        assert_eq!(effective.password, None);
     }
 }

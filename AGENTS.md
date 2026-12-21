@@ -30,10 +30,11 @@ infrastructure/
 - 密码**可选**保存到配置文件（`config set password`，明文）；不保存到会话文件。
 - 配置文件与 Cookie/Session 文件权限均为 `0o600`；`config show` 密码掩码，不打印明文。
 - 密码不进入命令行参数与日志。
-- `.env` 凭据只在开发/探索阶段临时使用，不进入仓库。
+- 支持从 `.env` / 环境变量读取凭据：`--env-file` > `ZENTAO_CLI_ENV_FILE` > 当前目录向上查找最近的 `.env`；只加载 `ZENTAO_*` 前缀变量（`ZENTAO_SERVER` / `ZENTAO_URL`、`ZENTAO_ACCOUNT`、`ZENTAO_PASSWORD`）；进程环境变量优先于 `.env`，二者优先于 `config.toml`。
+- `.env` 是明文凭据文件，权限应为 `0o600`，并已在 `.gitignore` 中排除；`.env` 不进入仓库。
 
 ## 测试
 
 - 单元测试：`cargo test`
 - 静态检查：`cargo clippy -- -D warnings`
-- 真实环境冒烟：使用 release 二进制 + 本地 `.env` 凭据，只读。
+- 真实环境冒烟：使用 release 二进制 + 本地 `.env` 凭据（自动读取或 `--env-file` 指定），只读。

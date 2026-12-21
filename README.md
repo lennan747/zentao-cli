@@ -14,6 +14,7 @@
 - **安全护栏**：写命令默认打印摘要并交互确认；`--dry-run` 只预览不提交；无 TTY 拒绝执行；密码不进入命令行参数与日志（可选保存到配置，见「配置与凭据安全」）。
 - **友好输出**：极简表格、中文列头与字段名、语义配色、长文本折行与超长截断（详见「输出样式」）。
 - **多环境配置**：`--profile` 支持多套服务器/账号配置。
+- **`.env` 凭据**：自动读取当前目录及父目录中的 `.env`（也可用 `--env-file` / `ZENTAO_CLI_ENV_FILE` 指定）；`ZENTAO_*` 变量优先于 `config.toml`，只加载 `ZENTAO_` 前缀变量。
 
 ## 目录
 
@@ -154,7 +155,10 @@ cp -r skills/zentao-cli ~/.dsh/skills/
 | `--profile <name>` | 多环境配置，默认 `default` |
 | `--format table\|json` | 输出格式，默认 `table`；`json` 输出合法 JSON |
 | `-v, --verbose` | 诊断日志输出到 stderr（不包含密码和 Cookie） |
+| `--env-file <FILE>` | 指定 `.env` 凭据文件；默认从当前目录及父目录查找最近的 `.env` |
 | `ZENTAO_CLI_HOME` | 环境变量，覆盖配置目录（测试/脚本用） |
+| `ZENTAO_CLI_ENV_FILE` | 环境变量，指定 `.env` 文件路径（优先级低于 `--env-file`） |
+| `ZENTAO_SERVER` / `ZENTAO_ACCOUNT` / `ZENTAO_PASSWORD` | 凭据环境变量（可来自 `.env`）；`ZENTAO_URL` 是 `ZENTAO_SERVER` 的别名。优先于 `config.toml`，详见[「.env 与环境变量」](#env-与环境变量) |
 
 **输出样式**：
 
@@ -195,7 +199,7 @@ cp -r skills/zentao-cli ~/.dsh/skills/
 
 ### 配置
 
-登录相关参数（服务器、账号、请求超时）以配置文件形式管理。
+登录相关参数（服务器、账号、请求超时）可由 `config.toml`、`.env` 或环境变量提供；凭据优先级和 `.env` 查找规则见[「.env 与环境变量」](#env-与环境变量)。请求超时仍只从 `config.toml` 读取。
 
 #### config path
 
@@ -207,7 +211,7 @@ zentao-cli config path
 
 #### config show
 
-显示当前 profile 的配置（密码掩码显示为 `****`）。
+显示当前 profile 的生效配置（已合并 `.env`/环境变量覆盖；密码掩码显示为 `****`）。加载了 `.env` 时输出包含 `env_file` 字段，便于确认实际使用的文件。
 
 ```
 zentao-cli config show [--profile <name>]
@@ -263,10 +267,10 @@ zentao-cli login [--server <url>] [--account <账号>]
 
 | 选项 | 必填 | 说明 |
 |---|---|---|
-| `-s, --server <url>` | 否 | 禅道地址，缺省用配置文件中已保存的 |
-| `-a, --account <账号>` | 否 | 登录账号，缺省用配置文件中已保存的 |
+| `-s, --server <url>` | 否 | 禅道地址，缺省用 `.env`/环境变量或配置文件中已保存的 |
+| `-a, --account <账号>` | 否 | 登录账号，缺省用 `.env`/环境变量或配置文件中已保存的 |
 
-密码取值顺序：① 配置中已保存的密码（免输入）② 无回显终端读取。密码不进入命令行参数与日志；无 TTY 且未保存密码时退化为 stdin 读取并给出警告。
+密码取值顺序：① `.env`/环境变量中的 `ZENTAO_PASSWORD` ② 配置中已保存的密码（免输入）③ 无回显终端读取。密码不进入命令行参数与日志；无 TTY 且未保存密码时退化为 stdin 读取并给出警告。
 
 ```bash
 # 已用 config set password 保存密码 → 免交互
@@ -279,7 +283,7 @@ zentao-cli login --server https://zentao.example.com --account <你的账号>
 echo "$PASSWORD" | zentao-cli login --server https://zentao.example.com --account <你的账号>
 ```
 
-> 查询/写命令遇会话过期（退出码 3）且已保存密码时，会自动重登并重试一次，无需手动干预。
+> 查询/写命令遇会话过期（退出码 3）且 `.env`/环境变量或配置中有密码时，会自动重登并重试一次，无需手动干预。
 
 #### logout
 
@@ -825,6 +829,53 @@ zentao-cli user search zhang    # 按账号片段查
 
 ## 配置与凭据安全
 
+### .env 与环境变量
+
+除 `config.toml` 外，`zentao-cli` 支持从 `.env` 或环境变量读取凭据。
+
+**查找规则**
+
+1. `--env-file <FILE>` 显式指定的文件；
+2. 环境变量 `ZENTAO_CLI_ENV_FILE` 指定的文件；
+3. 否则从当前目录逐级向上查找最近的 `.env`。
+
+显式指定但不存在/不是文件，或 `.env` 中 `ZENTAO_*` 赋值解析失败时，命令以退出码 6 失败并报告文件路径。没有 `.env` 时回退到 `config.toml`。自动查找的 `.env` 中只加载 `ZENTAO_` 前缀变量，其他变量（其他工具的凭据、非标准语法等）会被忽略，不会注入进程环境。
+
+**变量**
+
+| 变量 | 覆盖的配置字段 | 说明 |
+|---|---|---|
+| `ZENTAO_SERVER` | `server` | 禅道服务器地址；末尾 `/` 会被去掉 |
+| `ZENTAO_URL` | `server` | `ZENTAO_SERVER` 的别名；两者都设置时 `ZENTAO_SERVER` 优先 |
+| `ZENTAO_ACCOUNT` | `account` | 登录账号 |
+| `ZENTAO_PASSWORD` | `password` | 登录密码；值保持原样，不写入日志或输出 |
+| `ZENTAO_CLI_HOME` | 配置目录 | 可写在 `.env` 中（建议绝对路径），把 `config.toml` 与会话放进工作区，例如 `.zentao-cli/` |
+
+空值（未设置、空串或空白）视为未提供，回退到 `config.toml`。环境变量只覆盖服务器、账号、密码；`--profile` 仍选择配置 profile，环境变量作用于本次选中的 profile；`timeout_seconds` 继续来自 `config.toml`。
+
+**优先级**
+
+`login --server/--account` 命令行参数 > 进程环境变量 > `.env` > `config.toml`。
+
+环境变量优先于 `.env`（`.env` 只填充进程中尚未设置的变量）；`.env` 优先于 `config.toml`。示例：
+
+```dotenv
+# .env（项目根目录；权限建议 0600，确认已在 .gitignore）
+ZENTAO_SERVER=https://zentao.example.com
+ZENTAO_ACCOUNT=<你的账号>
+ZENTAO_PASSWORD='<你的密码>'   # 含 #、$ 或空格时建议用单引号
+# 可选：把配置目录放到工作区，DSH 沙箱中也可写会话
+ZENTAO_CLI_HOME=/path/to/project/.zentao-cli
+```
+
+```bash
+zentao-cli --env-file /path/to/project/.env config show --format json
+```
+
+- `.env` 中的 `ZENTAO_*` 行支持 `export KEY=VALUE`、单/双引号、行内注释等 dotenv 写法；每个变量写成一行。
+- 进程环境变量中的 `ZENTAO_*` 也会生效，即使没有 `.env`。
+- 只加载 `ZENTAO_` 前缀变量；项目 `.env` 里其他变量不会被读取，也不会因它们的非 dotenv 语法导致失败。
+
 ### 配置文件格式
 
 登录相关参数保存在平台标准用户配置目录（Linux: `~/.config/zentao-cli/config.toml`），用 `zentao-cli config path` 可查到实际路径。完整示例：
@@ -858,15 +909,18 @@ timeout_seconds = 30
 - `password` 为**可选**字段：显式 `config set password` 才写入；不写则每次登录仍走无回显交互输入。
 - 可用 `zentao-cli config set ...` 管理，也可手工编辑后直接使用。
 - 多环境用 `--profile <name>` 切换；每个 profile 有独立的 `server`/`account`/`timeout_seconds`/`password`。
+- `config set` 只修改 `config.toml`；如果 `.env`/环境变量提供了对应 `ZENTAO_*` 值，运行时仍以环境变量/`.env` 为准。用 `config show` 查看实际生效值和 `env_file`。
 
 ### 凭据安全
 
 - 密码**可选**保存到配置：明文存于 `config.toml`，文件权限 `0o600`（仅当前用户可读写）；`config show` 掩码显示，不打印明文。
+- `.env` 也是明文凭据文件：权限设为 `0o600`，并确认已被 `.gitignore` 排除；不要把 `.env` 提交或分享。`--env-file` 指定的文件同样。
+- 进程环境变量可能被同一用户的其他进程读取；对凭据敏感时优先使用 `0600` 的 `config.toml` 或 `.env`，避免把密码放进命令行参数。
 - 不保存密码时，密码仅在登录时经无回显终端读取；无 TTY（管道/脚本）时退化为 stdin 读取并给出警告。
 - Session Cookie 单独保存为 `session-<profile>.json`，权限 `0o600`。
-- 会话过期且已保存密码时，查询/写命令自动重登并重试一次；密码始终不进入命令行参数与日志。
+- 会话过期且 `.env`/环境变量或配置中有密码时，查询/写命令自动重登并重试一次；密码始终不进入命令行参数与日志。
 - 登录采用旧版表单协议：`verifyRand` + `MD5(MD5(密码)+verifyRand)`，会话只依赖 `zentaosid` Cookie。
-- 注意：明文保存密码是可用性与安全的取舍；服务器地址/账号/密码均属敏感信息，请勿把 config.toml 或会话文件提交到公开仓库或分享给他人。
+- 注意：明文保存密码是可用性与安全的取舍；服务器地址/账号/密码均属敏感信息，请勿把 `config.toml`、`.env` 或会话文件提交到公开仓库或分享给他人。
 
 ## 输出字段
 
@@ -893,12 +947,15 @@ JSON 输出字段即内部稳定 DTO：
 | 0 | 成功 |
 | 3 | 认证/会话错误（未登录、凭据错误、会话过期） |
 | 4 | 资源不存在或无权限 |
-| 6 | 网络/远端/解析等其他查询错误 |
+| 6 | 参数或配置无效（含 `.env` 加载错误）/ 网络/远端/解析等其他查询错误 |
 | 7 | 内部错误 |
 
 ## 故障排查
 
-- `会话已过期，请重新登录`：重新执行 `login`；若已 `config set password`，查询/写命令会自动重登并重试。
+- `会话已过期，请重新登录`：重新执行 `login`；若已 `config set password` 或提供 `.env`/环境变量密码，查询/写命令会自动重登并重试。
+- `配置错误: 指定的 .env 文件不存在或不是文件`：检查 `--env-file` / `ZENTAO_CLI_ENV_FILE` 的路径；使用自动查找时确认当前目录或其父目录有 `.env`。
+- `配置错误: 解析 .env 失败`：只解析 `ZENTAO_*` 赋值；检查对应行是否有未闭合引号；含 `#`、`$` 或空格的值建议用单引号包裹。
+- `.env` 看起来没生效：用 `config show --format json` 查看 `env_file` 和生效值；进程环境变量优先于 `.env`，空值会回退到 `config.toml`，并确认启动目录在 `.env` 所在目录或其子目录。
 - `请求失败/HTTP 错误`：检查网络、服务器地址和 TLS。
 - `远端响应无法解析`：目标实例可能已升级或结构变化，需更新适配层。
 - `--verbose` 查看详细日志（日志不包含密码和 Cookie）。

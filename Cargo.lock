@@ -563,6 +563,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotenvy"
+version = "0.15.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
+
+[[package]]
 name = "equivalent"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2739,7 +2745,7 @@ dependencies = [
 
 [[package]]
 name = "zentao-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -2748,6 +2754,7 @@ dependencies = [
  "comfy-table",
  "crossterm",
  "directories",
+ "dotenvy",
  "flate2",
  "html-escape",
  "md-5",
